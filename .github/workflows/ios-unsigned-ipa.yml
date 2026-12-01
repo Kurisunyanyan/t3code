@@ -16,7 +16,7 @@ on:
       bundle_id:
         description: "iOS Bundle Identifier (used when personal_team is enabled)"
         required: false
-        default: "com.kurisunyanyan.t3code"
+        default: "com.t3tools.t3code"
         type: string
       personal_team:
         description: "Strip paid-only capabilities (Widgets, Share Extension, Push, Apple Sign-In, Associated Domains) for free Apple ID / sideloading"
