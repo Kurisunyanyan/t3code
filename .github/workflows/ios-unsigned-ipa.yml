@@ -23,6 +23,11 @@ on:
         required: false
         default: true
         type: boolean
+      enable_t3_connect:
+        description: "Enable T3 Connect cloud sign-in using public config from .env.example"
+        required: false
+        default: true
+        type: boolean
       app_variant:
         description: "Expo app variant"
         required: false
@@ -76,6 +81,12 @@ jobs:
           fi
           pod --version
 
+      - name: Enable T3 Connect public config
+        if: ${{ inputs.enable_t3_connect }}
+        run: |
+          cp .env.example .env
+          echo "Enabled T3 Connect public config from .env.example"
+
       - name: Expo prebuild and CocoaPods install
         working-directory: apps/mobile
         env:
@@ -112,6 +123,7 @@ jobs:
           MOBILE_VERSION_POLICY: "appVersion"
           T3CODE_IOS_PERSONAL_TEAM: ${{ inputs.personal_team && '1' || '0' }}
           T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: ${{ inputs.bundle_id }}
+          ENABLE_T3_CONNECT: ${{ inputs.enable_t3_connect && '1' || '0' }}
         run: |
           workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' | head -n 1)"
           if [ -z "$workspace" ]; then
@@ -153,6 +165,21 @@ jobs:
             exit 1
           fi
 
+          app_config_file="$(find "$app_path" -maxdepth 3 -name 'app.config' | head -n 1 || true)"
+          relay_url=""
+          if [ -n "$app_config_file" ]; then
+            relay_url="$(jq -r '.extra.relay.url // empty' "$app_config_file")"
+            clerk_pk="$(jq -r '.extra.clerk.publishableKey // empty' "$app_config_file")"
+            clerk_tpl="$(jq -r '.extra.clerk.jwtTemplate // empty' "$app_config_file")"
+            echo "Embedded cloud config: relay=$relay_url clerk_pk=${clerk_pk:+present} clerk_tpl=$clerk_tpl"
+            if [ "$ENABLE_T3_CONNECT" = "1" ] && { [ -z "$relay_url" ] || [ -z "$clerk_pk" ] || [ -z "$clerk_tpl" ]; }; then
+              echo "::error::T3 Connect was requested but embedded app.config is missing relay/clerk public config."
+              exit 1
+            fi
+          elif [ "$ENABLE_T3_CONNECT" = "1" ]; then
+            echo "::warning::Could not locate embedded app.config inside $app_path to verify cloud config."
+          fi
+
           stage="$RUNNER_TEMP/ipa-stage"
           rm -rf "$stage"
           mkdir -p "$stage/Payload"
@@ -176,6 +203,7 @@ jobs:
             echo "- **Bundle ID**: \`$bundle_id_actual\`"
             echo "- **MinimumOSVersion**: \`$min_os\`"
             echo "- **Personal Team mode**: \`$T3CODE_IOS_PERSONAL_TEAM\`"
+            echo "- **T3 Connect enabled**: \`$ENABLE_T3_CONNECT\` (\`${relay_url:-disabled}\`)"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload unsigned IPA
